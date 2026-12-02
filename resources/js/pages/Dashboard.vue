@@ -10,7 +10,7 @@ import {
     X,
 } from '@lucide/vue';
 import { onKeyStroke, useTimeAgo } from '@vueuse/core';
-import { computed, ref, useTemplateRef, watch } from 'vue';
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import AppDock from '@/components/launcher/AppDock.vue';
 import DockButton from '@/components/launcher/DockButton.vue';
 import BulkDeployDialog from '@/components/sites/BulkDeployDialog.vue';
@@ -63,18 +63,25 @@ function refreshSite(id: string) {
 }
 
 // The server says what to check: everything when the dashboard is first
-// opened, or a single site right after it was added or edited.
+// opened, or a single site right after it was added or edited. Checking is a
+// navigation, so it can only run in the browser: on mount for the initial
+// props, and if a later visit changes them. Running it during server-side
+// rendering throws, as Inertia has no browser URL to resolve the visit
+// against.
+function checkRequestedSites(shouldRefresh: boolean, siteId: string | null) {
+    if (shouldRefresh) {
+        refreshAll(false);
+    } else if (siteId) {
+        refreshSite(siteId);
+    }
+}
+
 watch(
     () => [props.refresh, props.checkSite] as const,
-    ([shouldRefresh, siteId]) => {
-        if (shouldRefresh) {
-            refreshAll(false);
-        } else if (siteId) {
-            refreshSite(siteId);
-        }
-    },
-    { immediate: true },
+    ([shouldRefresh, siteId]) => checkRequestedSites(shouldRefresh, siteId),
 );
+
+onMounted(() => checkRequestedSites(props.refresh, props.checkSite));
 
 const isChecking = (id: string) => checkingAll.value || checkingId.value === id;
 
