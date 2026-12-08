@@ -102,11 +102,17 @@ class SiteController extends Controller
 
     public function refreshAll(Request $request, RefreshAllSitesInteractor $refreshAll): RedirectResponse
     {
-        set_time_limit(120);
-        $statuses = array_column($refreshAll->execute(), 'status');
+        $manual = $request->boolean('manual');
+
+        // Automatic checks on dashboard open only need live/slow/down. Capturing
+        // every preview with Playwright regularly exceeds Herd's FastCGI timeout
+        // and leaves PHP-FPM workers busy, which is what shows as "PHP isn't
+        // responding". Manual refresh still refreshes screenshots.
+        set_time_limit($manual ? 90 : 45);
+        $statuses = array_column($refreshAll->execute(captureScreenshots: $manual), 'status');
 
         // The automatic check on page load only speaks up when a site is down.
-        if ($request->boolean('manual') || in_array('down', $statuses, true)) {
+        if ($manual || in_array('down', $statuses, true)) {
             $this->summarise($statuses);
         }
 

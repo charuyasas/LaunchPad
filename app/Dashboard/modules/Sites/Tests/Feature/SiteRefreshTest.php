@@ -1,6 +1,7 @@
 <?php
 
 use App\Dashboard\Modules\Sites\Entities\Site;
+use App\Dashboard\Modules\Sites\IO\Screenshots\BatchedSiteScreenshotter;
 use App\Dashboard\Modules\Sites\IO\Screenshots\SiteScreenshotter;
 use App\Dashboard\Modules\Sites\UseCases\CheckOutcome;
 use App\Dashboard\Modules\Sites\UseCases\SiteChecker;
@@ -106,6 +107,72 @@ test('a manual global refresh reports a summary', function () {
     $this->post(route('sites.refresh-all'), ['manual' => true])
         ->assertRedirect(route('dashboard'))
         ->assertInertiaFlash('toast', ['type' => 'warning', 'message' => 'Checked 2 sites: 2 slow.']);
+});
+
+test('automatic global refresh skips screenshots so Herd is not held past FastCGI limits', function () {
+    $this->actingAs(User::factory()->create());
+
+    $screenshotLog = new ArrayObject;
+    $this->app->instance(SiteScreenshotter::class, new class($screenshotLog) implements BatchedSiteScreenshotter
+    {
+        public function __construct(private ArrayObject $log) {}
+
+        public function capture(string $url, string $destination): bool
+        {
+            $this->log->append(['single', $url]);
+
+            return false;
+        }
+
+        public function captureMany(array $jobs): array
+        {
+            $this->log->append(['batch', count($jobs)]);
+
+            return [];
+        }
+    });
+
+    $repository = app(SiteRepository::class);
+    $repository->save(new Site('a', 'One', 'https://one.test', null, 'down', null, null, null));
+    $repository->save(new Site('b', 'Two', 'https://two.test', null, 'down', null, null, null));
+
+    $this->post(route('sites.refresh-all'))->assertRedirect(route('dashboard'));
+
+    expect($screenshotLog->getArrayCopy())->toBe([])
+        ->and($this->checkLog->getArrayCopy())->toBe(['https://one.test', 'https://two.test']);
+});
+
+test('manual global refresh captures screenshots in one batch', function () {
+    $this->actingAs(User::factory()->create());
+
+    $screenshotLog = new ArrayObject;
+    $this->app->instance(SiteScreenshotter::class, new class($screenshotLog) implements BatchedSiteScreenshotter
+    {
+        public function __construct(private ArrayObject $log) {}
+
+        public function capture(string $url, string $destination): bool
+        {
+            $this->log->append(['single', $url]);
+
+            return false;
+        }
+
+        public function captureMany(array $jobs): array
+        {
+            $this->log->append(['batch', count($jobs)]);
+
+            return array_fill_keys(array_column($jobs, 'destination'), false);
+        }
+    });
+
+    $repository = app(SiteRepository::class);
+    $repository->save(new Site('a', 'One', 'https://one.test', null, 'down', null, null, null));
+    $repository->save(new Site('b', 'Two', 'https://two.test', null, 'down', null, null, null));
+
+    $this->post(route('sites.refresh-all'), ['manual' => true])
+        ->assertRedirect(route('dashboard'));
+
+    expect($screenshotLog->getArrayCopy())->toBe([['batch', 2]]);
 });
 
 test('a failed screenshot still keeps the check status', function () {

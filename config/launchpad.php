@@ -10,6 +10,9 @@ return [
     'samples' => (int) env('LAUNCHPAD_SAMPLES', 2),
     'backoff_ms' => [200, 400],
     'node_binary' => env('NODE_BINARY', 'node'),
+    // Playwright batch captures must finish before nginx's FastCGI timeout
+    // (~60s on Herd) or PHP-FPM workers stay busy and the site goes offline.
+    'screenshot_timeout_seconds' => (int) env('LAUNCHPAD_SCREENSHOT_TIMEOUT', 35),
 
     // Deploying Paylance-based sites through the repository's GitHub Actions workflow.
     'deploy' => [

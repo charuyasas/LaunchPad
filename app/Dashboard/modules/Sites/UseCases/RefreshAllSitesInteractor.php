@@ -17,11 +17,13 @@ final class RefreshAllSitesInteractor
     /**
      * @return list<array<string, mixed>>
      */
-    public function execute(): array
+    public function execute(bool $captureScreenshots = true): array
     {
         $sites = $this->sites->all();
 
-        if ($sites === [] || ! $this->screenshots instanceof BatchedSiteScreenshotter) {
+        // Single-site path always captures; used when the screenshotter cannot
+        // batch, or when the caller asks for previews (manual refresh).
+        if ($sites === [] || ($captureScreenshots && ! $this->screenshots instanceof BatchedSiteScreenshotter)) {
             return array_map(
                 fn (Site $site) => $this->refreshSite->execute($site->id)->present(),
                 $sites,
@@ -40,7 +42,11 @@ final class RefreshAllSitesInteractor
             ];
         }
 
-        $captured = $this->screenshots->captureMany($jobs);
+        // Automatic dashboard checks skip Playwright: eight headless browsers
+        // routinely exceed Herd's FastCGI timeout and take PHP offline.
+        $captured = $captureScreenshots
+            ? $this->screenshots->captureMany($jobs)
+            : [];
         $presented = [];
 
         foreach ($measured as [$site, $result]) {
